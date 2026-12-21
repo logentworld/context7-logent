@@ -37,8 +37,11 @@ kotlin {
 
 apply(from = pluginRepository.resolve("scripts/artifacts.gradle.kts"))
 
+val pluginApi = "${apiPin.getProperty("group")}:${apiPin.getProperty("artifact")}:${apiPin.getProperty("version")}"
+
 dependencies {
-    implementation("${apiPin.getProperty("group")}:${apiPin.getProperty("artifact")}:${apiPin.getProperty("version")}")
+    compileOnly(pluginApi)
+    testImplementation(pluginApi)
     testImplementation("junit:junit:4.13.2")
 }
 

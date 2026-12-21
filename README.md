@@ -47,7 +47,7 @@ plugin/src/main/...     com.sleepysoong.logent.context7 플러그인과 v3 검�
 plugin/src/test/...     파싱·파라미터·키 누락·응답 한도 단위 테스트
 scripts/                Gradle 실행·테스트·.lpg 패키징
 gradle/, gradlew*       Gradle 9.7.1 wrapper
-plugin-api.lock         Logent Plugin API 4.0.0 고정
+plugin-api.lock         Logent Plugin API 5.0.1 고정
 ```
 
 upstream의 `setup/`, Claude 마켓플레이스 메타데이터, TypeScript 패키지와 문서는 저장소에
@@ -56,7 +56,7 @@ upstream의 `setup/`, Claude 마켓플레이스 메타데이터, TypeScript 패�
 
 ## 검증
 
-Plugin API 4.0.0은 GitHub Packages에서 받아요. 읽기 권한 토큰을 환경 변수로 넘겨 주세요.
+Plugin API 5.0.1은 GitHub Packages에서 받아요. 읽기 권한 토큰을 환경 변수로 넘겨 주세요.
 
 ```bash
 export GITHUB_ACTOR=<GitHub 사용자>

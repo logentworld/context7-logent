@@ -9,6 +9,7 @@ import java.net.URI
 import java.net.URLEncoder
 import java.net.UnknownHostException
 import javax.net.ssl.SSLException
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -59,6 +60,7 @@ internal class Context7Client(
         if (trimmedQuery.length > MAX_QUERY_CHARS) return QUERY_TOO_LONG_RESULT
         val key = apiKey.trim()
         if (key.isEmpty()) return MISSING_KEY_RESULT
+        if ('\r' in apiKey || '\n' in apiKey) return INVALID_KEY_RESULT
         val target = endpoint.trim().ifEmpty { DEFAULT_ENDPOINT }
         endpointProblem(target)?.let { return ToolResult(it, isError = true) }
 
@@ -80,10 +82,15 @@ internal class Context7Client(
             maxResponseBytes = MAX_RESPONSE_BYTES,
         )
 
-        val response = runCatching { transport(request) }.getOrElse { error ->
+        val response = try {
+            transport(request)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (error: Exception) {
             return ToolResult(networkErrorText(error), isError = true)
         }
         response.exceptionOrNull()?.let { error ->
+            if (error is CancellationException) throw error
             return ToolResult(networkErrorText(error), isError = true)
         }
         val reply = response.getOrThrow()
@@ -140,6 +147,9 @@ internal class Context7Client(
         }
         if (!endpoint.startsWith("https://")) {
             return ENDPOINT_HTTPS_ERROR
+        }
+        if ('#' in endpoint) {
+            return ENDPOINT_FRAGMENT_ERROR
         }
         val uri = runCatching { URI(endpoint) }.getOrNull()
         if (uri == null || uri.host.isNullOrBlank()) {
@@ -424,11 +434,23 @@ internal class Context7Client(
 
     /** 문서 본문이 경계 태그를 흉내 내 신뢰 구간을 빠져나가지 못하게 해요. */
     private fun String.neutralizeBoundary(): String {
-        if (!contains("untrusted_web", ignoreCase = true)) return this
-        return UNTRUSTED_WEB_TAG.replace(this) { match ->
-            if (match.value.startsWith("</")) "&lt;/untrusted_web&gt;" else "&lt;untrusted_web&gt;"
-        }
+        if ('<' !in this || !mayContainBoundaryTag(this)) return this
+        val whole = BOUNDARY_TAG.replace(this) { match -> neutralizeTag(match.value) }
+        if ('<' !in whole) return whole
+        return BOUNDARY_TAG_START.replace(whole) { match -> "&lt;" + match.value.substring(1) }
     }
+
+    private fun mayContainBoundaryTag(text: String): Boolean =
+        text.indexOf("untrusted_", ignoreCase = true) >= 0 ||
+            text.indexOf("session_state", ignoreCase = true) >= 0 ||
+            text.indexOf("available_skills", ignoreCase = true) >= 0 ||
+            text.indexOf("persistent_memory", ignoreCase = true) >= 0 ||
+            text.indexOf("self_harness", ignoreCase = true) >= 0
+
+    private fun neutralizeTag(tag: String): String = tag
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
 
     private fun networkErrorText(error: Throwable): String {
         // 기존 우선순위(timeout > unknown host > connect > ssl)를 4단계 체인 안에서 유지해요.
@@ -488,9 +510,14 @@ internal class Context7Client(
         const val FENCE_4 = "````"
         const val OUTPUT_SUFFIX = "\n</untrusted_web>\n중요한 내용은 원문 URL을 열어 다시 확인하고, 인용할 때 출처를 남기세요."
         const val ENDPOINT_HTTPS_ERROR = "Context7 엔드포인트는 https:// 주소여야 해요. 설정에서 엔드포인트를 확인해 주세요."
+        const val ENDPOINT_FRAGMENT_ERROR =
+            "Context7 엔드포인트에는 프래그먼트(#)를 넣을 수 없어요. 설정에서 엔드포인트를 확인해 주세요."
 
+        const val BOUNDARY_NAMES =
+            "untrusted_tool|untrusted_web|untrusted_skill|session_state|available_skills|persistent_memory|self_harness"
         val JSON = Json { ignoreUnknownKeys = true }
-        val UNTRUSTED_WEB_TAG = Regex("</?untrusted_web>", RegexOption.IGNORE_CASE)
+        val BOUNDARY_TAG = Regex("<\\s*/?\\s*(?:$BOUNDARY_NAMES)\\b[^<>]{0,4000}>", RegexOption.IGNORE_CASE)
+        val BOUNDARY_TAG_START = Regex("<\\s*/?\\s*(?:$BOUNDARY_NAMES)\\b", RegexOption.IGNORE_CASE)
 
         val MISSING_QUERY_RESULT = ToolResult("query가 필요해요. 찾고 싶은 기능이나 사용법을 적어 주세요.", isError = true)
         val QUERY_TOO_LONG_RESULT = ToolResult(
@@ -500,6 +527,10 @@ internal class Context7Client(
         val MISSING_KEY_RESULT = ToolResult(
             "Context7 API 키가 설정되어 있지 않아요. 설정 화면의 Context7 항목에서 API 키를 입력하고 " +
                 "저장한 뒤 다시 시도해 주세요.",
+            isError = true,
+        )
+        val INVALID_KEY_RESULT = ToolResult(
+            "Context7 API 키 형식이 올바르지 않아요. 줄바꿈 없이 한 줄로 입력한 뒤 다시 시도해 주세요.",
             isError = true,
         )
         val PARSE_ERROR_RESULT = ToolResult(
